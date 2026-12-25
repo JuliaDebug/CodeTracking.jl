@@ -320,6 +320,32 @@ end
     src, line = definition(String, m)
     @test occursin("(::Type{MyArray2{T,1}})(::UndefInitializer", src)
 
+    # Anonymous functions
+    src, line = definition(String, only(methods(anon_function)))
+    @test startswith(src, "const anon_function = function (x; kw=1)")
+    @test line == 189
+    src, line = definition(String, only(methods(anon_arrow)))
+    @test startswith(src, "const anon_arrow = (x; kw=1) -> x - kw")
+    @test line == 192
+
+    # All methods created by a definition with keyword arguments
+    @testset "Keyword methods: $src" for (f, argtypes, src) in (
+            (anon_arrow, (Int,), "const anon_arrow = (x; kw=1) -> x - kw"),
+            (KwInner.kwqualified, (Int,), "KwInner.kwqualified(x; kw=1) = x + kw"),
+            (KwCallable(), (Int,), "(obj::KwCallable)(x; kw=1) = x - kw"),
+            (KwParametric, (Int, Int), "KwParametric(x, y; kw=1) = KwParametric{Int}(x + y + kw)"),
+            (KwParametric{Int}, (Int, Int), "KwParametric{T}(x, y; kw=1) where {T} = KwParametric{T}(x - y - kw)"),
+            (KwConcrete, (Int,), "(::Type{T})(x; kw=1) where {T<:KwAbstract} = T()"),
+        )
+        m = which(f, argtypes)
+        mkw = which(Core.kwcall, Tuple{@NamedTuple{kw::Int}, Core.Typeof(f), argtypes...})
+        mbody = only(methods(Base.bodyfunction(m)))
+        for meth in (m, mkw, mbody)
+            def = definition(String, meth)
+            @test def !== nothing && startswith(first(def), src)
+        end
+    end
+
     # Invalidation-insulating methods used by Revise and perhaps others
     d = IdDict{Union{String,Symbol},Union{Function,Vector{Function}}}()
     CodeTracking.invoked_setindex!(d, sin, "sin")
@@ -355,7 +381,7 @@ end
     # Graceful handling of `kwcall` definition lookup failure
     m = @which Core.kwcall(NamedTuple(), Union{})
     @test_throws "could not identify method name in `Core.kwcall`" definition(String, m)
-    @test_throws "signature: Tuple{typeof(Core.kwcall), Any, Type{Union{}}, Vararg{Any}}" definition(String, m)
+    @test_throws "signature: $(m.sig)" definition(String, m)
 end
 
 @testset "With Revise" begin
@@ -550,8 +576,9 @@ end
         body, _ = CodeTracking.definition(String, m)
         @test startswith(lstrip(body), src)
         if !isempty(Base.kwarg_decl(m))
-            # the keyword-body method; its function type is the closure's last type parameter
-            kwbody = only(methods(typeof(f).parameters[end].instance))
+            # the keyword-body method; its function type is a type parameter of the closure
+            F = only(T for T in typeof(f).parameters if T <: Function)
+            kwbody = only(methods(F.instance))
             body, _ = CodeTracking.definition(String, kwbody)
             @test startswith(lstrip(body), src)
         end
