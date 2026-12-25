@@ -41,6 +41,36 @@ struct MethodInfoKey
     MethodInfoKey(mt::Union{Nothing, MethodTable}, @nospecialize(sig::Type)) = new(mt, sig)
 end
 
+# Signatures that are equal as types belong to the same method, even if they are not `===`
+# (e.g., if they differ in the names of their type variables).
+# Here and in `hash`, `invoke` prevents invalidation by packages that define methods of `==`
+# or `hash` for specific types, e.g. `hash(::Type{X}, ::UInt)`.
+Base.:(==)(a::MethodInfoKey, b::MethodInfoKey) = a.mt === b.mt && invoke(==, Tuple{Type,Type}, a.sig, b.sig)
+
+# `hash(key.sig)` alone would make lookup slow: it has the same value for thousands of the
+# signatures in a typical session (e.g., many of those with a `Union` argument).
+function Base.hash(key::MethodInfoKey, h::UInt)
+    h = invoke(hash, Tuple{Type,UInt}, key.sig, hash(:MethodInfoKey, h))
+    tt = Base.unwrap_unionall(key.sig)
+    tt isa DataType || return h
+    params = tt.parameters
+    isempty(params) && return h
+    return hash(callee_id(params[1]), hash(length(params), h))
+end
+
+# An identifier for the type of the called object, for use in hashing: the same for types that
+# are equal, and different for most that are not. For constructors it identifies the
+# constructed type.
+function callee_id(@nospecialize(T))
+    T = Base.unwrap_unionall(T)
+    T isa DataType || return UInt(0)
+    if T <: Type && !isempty(T.parameters)
+        T = Base.unwrap_unionall(T.parameters[1])
+        T isa DataType || return UInt(0)
+    end
+    return objectid(T.name)
+end
+
 function Base.iterate(mt_sig::MethodInfoKey, s::Union{Int,Nothing}=nothing)
     if s === nothing
         return mt_sig.mt, 1
@@ -51,7 +81,7 @@ function Base.iterate(mt_sig::MethodInfoKey, s::Union{Int,Nothing}=nothing)
     end
 end
 
-const method_info = IdDict{MethodInfoKey,Union{Missing,Vector{Tuple{LineNumberNode,Expr}}}}()
+const method_info = Dict{MethodInfoKey,Union{Missing,Vector{Tuple{LineNumberNode,Expr}}}}()
 
 const _pkgfiles = Dict{PkgId,PkgFiles}()
 
