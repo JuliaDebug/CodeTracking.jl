@@ -158,6 +158,10 @@ end
         @test length(hashes) > length(ms) ÷ 2
     end
 
+    # The hash distinguishes the constructors of different types
+    @test CodeTracking.callee_id(Type{Vector}) == CodeTracking.callee_id(Type{Vector{T}} where T)
+    @test CodeTracking.callee_id(Type{Vector}) != CodeTracking.callee_id(Type{Dict})
+
     # `MethodInfoKey` iterates as `(method_table, signature)`
     let key = MethodInfoKey(nothing, Tuple{typeof(sum), Any})
         mt, sig = key
