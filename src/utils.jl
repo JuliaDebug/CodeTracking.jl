@@ -326,7 +326,7 @@ end
 function callee_name(@nospecialize(T), default::Symbol)
     T = Base.unwrap_unionall(T)
     if Base.isType(T)   # `T` is a `DataType` only on Julia < 1.14
-        T = T.parameters[1]
+        T = type_parameter(T)
         isa(T, TypeVar) && (T = T.ub)
         T = Base.unwrap_unionall(T)
     end

@@ -58,13 +58,20 @@ function Base.hash(key::MethodInfoKey, h::UInt)
     return hash(callee_id(params[1]), hash(length(params), h))
 end
 
+# `T` for `Type{T}`
+@static if isdefined(Base, :type_parameter)
+    type_parameter(@nospecialize(T)) = Base.type_parameter(T)
+else
+    type_parameter(@nospecialize(T)) = T.parameters[1]
+end
+
 # An identifier for the type of the called object, for use in hashing: the same for types that
 # are equal, and different for most that are not. For constructors it identifies the
 # constructed type.
 function callee_id(@nospecialize(T))
     T = Base.unwrap_unionall(T)
     if Base.isType(T)   # `T` is a `DataType` only on Julia < 1.14
-        T = Base.unwrap_unionall(T.parameters[1])
+        T = Base.unwrap_unionall(type_parameter(T))
     end
     T isa DataType || return UInt(0)
     return objectid(T.name)
