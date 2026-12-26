@@ -63,11 +63,10 @@ end
 # constructed type.
 function callee_id(@nospecialize(T))
     T = Base.unwrap_unionall(T)
-    T isa DataType || return UInt(0)
-    if T <: Type && !isempty(T.parameters)
+    if Base.isType(T)   # `T` is a `DataType` only on Julia < 1.14
         T = Base.unwrap_unionall(T.parameters[1])
-        T isa DataType || return UInt(0)
     end
+    T isa DataType || return UInt(0)
     return objectid(T.name)
 end
 
