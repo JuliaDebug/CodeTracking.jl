@@ -162,6 +162,13 @@ end
     @test CodeTracking.callee_id(Type{Vector}) == CodeTracking.callee_id(Type{Vector{T}} where T)
     @test CodeTracking.callee_id(Type{Vector}) != CodeTracking.callee_id(Type{Dict})
 
+    # Access to the parameter of `Type{T}` must not log a deprecation warning. Such warnings
+    # are shown only with `--depwarn=yes`, which `Pkg.test` sets.
+    let key = MethodInfoKey(nothing, Tuple{Type{Vector{T}}, Int} where T)
+        @test_logs hash(key)
+        @test @test_logs(CodeTracking.callee_name(Type{Vector{Int}}, :none)) === :Array
+    end
+
     # `MethodInfoKey` iterates as `(method_table, signature)`
     let key = MethodInfoKey(nothing, Tuple{typeof(sum), Any})
         mt, sig = key
