@@ -123,6 +123,41 @@ end
     @test whereis(m) == ("REPL[1]", 1)
     CodeTracking.method_lookup_callback[] = oldlookup
 
+    # Signatures that are equal as types share an entry
+    let key1 = MethodInfoKey(nothing, Tuple{typeof(sum), AbstractVector{T}} where T<:Real),
+        key2 = MethodInfoKey(nothing, Tuple{typeof(sum), AbstractVector{S}} where S<:Real),
+        other = MethodInfoKey(nothing, Tuple{typeof(sum), AbstractVector{S}} where S<:Integer),
+        info = empty(CodeTracking.method_info)
+        @test key1.sig !== key2.sig
+        @test key1 == key2 && hash(key1) == hash(key2)
+        @test key1 != other
+        info[key1] = missing
+        @test haskey(info, key2) && !haskey(info, other)
+        CodeTracking.invoked_setindex!(info, missing, key2)
+        @test length(info) == 1
+    end
+    for (sig1, sig2) in (
+            (Tuple{Type{Vector{T}}, T} where T<:Real, Tuple{Type{Vector{S}}, S} where S<:Real),
+            (Tuple{Type{T}, Int} where T<:Real, Tuple{Type{<:Real}, Int}),
+            (Tuple{typeof(sum), Vector{T}, Matrix{S}} where {T,S}, Tuple{typeof(sum), Vector{T}, Matrix{S}} where {S,T}),
+            (Tuple{typeof(sum), T} where T<:Union{Int,AbstractArray}, Tuple{typeof(sum), Union{AbstractArray,Int}}),
+        )
+        key1, key2 = MethodInfoKey(nothing, sig1), MethodInfoKey(nothing, sig2)
+        @test key1 == key2 && hash(key1) == hash(key2)
+    end
+    # Methods of `hash` and `==` for specific types are not used
+    let sig = Tuple{typeof(sum), Val{:overload}}, key = MethodInfoKey(nothing, sig), h = hash(key),
+        other = MethodInfoKey(nothing, Tuple{typeof(sum), Val{:other}})
+        @eval Base.hash(::Type{$sig}, h::UInt) = error("should not be called")
+        @eval Base.:(==)(::Type{$sig}, ::Type{$(other.sig)}) = error("should not be called")
+        @test (@invokelatest hash(key)) == h
+        @test (@invokelatest key == other) == false
+    end
+    # Few signatures have the same hash
+    let ms = methods(convert), hashes = Set(hash(MethodInfoKey(m)) for m in ms)
+        @test length(hashes) > length(ms) ÷ 2
+    end
+
     # `MethodInfoKey` iterates as `(method_table, signature)`
     let key = MethodInfoKey(nothing, Tuple{typeof(sum), Any})
         mt, sig = key
