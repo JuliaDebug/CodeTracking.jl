@@ -258,6 +258,9 @@ definition, including the signature (which may not be the same line number retur
 by `whereis`). If the method can't be located (line number 0), then `definition`
 instead returns `nothing.`
 
+If `method` belongs to an anonymous function that does not start on a line of its own, then
+`src` is the definition of the function that contains it.
+
 Note this may not be terribly useful for methods that are defined inside `@eval` statements;
 see [`definition(Expr, method::Method)`](@ref) instead.
 
@@ -300,29 +303,27 @@ function definition(::Type{String}, method::Method)
         istart += 1
     end
     push!(linestarts, istart)
-    # Parse the function definition (hoping that we've found the right location to start)
-    ex, iend = Meta.parse(src, istart; raise=false)
-    # The function declaration may have been on a previous line,
-    # allow some slop
-    lineindex = lastindex(linestarts)
-    linestop = max(0, lineindex - 20)
-    while !is_func_expr(ex, method) && lineindex > linestop
+    hasgensym = is_gensym(method.name)   # true for closures and keyword-body methods
+    # The function declaration may be on an earlier line than `line`, so allow some slop
+    for startline in line:-1:max(1, line - 20)
+        istart = linestarts[startline]
+        ex, iend = Meta.parse(src, istart; raise=false)
         if isexpr(ex, :call) && length(ex.args) > 1 && first(ex.args) == :eval && isexpr(last(ex.args), :quote) && length(last(ex.args).args) > 0
             actual_ex = first(last(ex.args).args)
             if is_func_expr(actual_ex, method)
-                return clean_source(string(actual_ex)), line
+                return clean_source(string(actual_ex)), startline
             end
         end
-        istart = linestarts[lineindex]
-        try
-            ex, iend = Meta.parse(src, istart)
-        catch
+        # A closure may be written inside another function's definition (issue #162)
+        if is_func_expr(ex, method) ||
+                (hasgensym && is_func_expr(get_func_expr(ex)) && contains_closure(ex, method))
+            def = clean_source(src[istart:prevind(src, iend)])
+            # A definition that ends before `line` is for some other closure with similar arguments
+            hasgensym && startline + count(==('\n'), rstrip(def)) < line && continue
+            return def, startline
         end
-        lineindex -= 1
-        line -= 1
     end
-    lineindex <= linestop && return nothing
-    return clean_source(src[istart:prevind(src, iend)]), line
+    return nothing
 end
 
 function clean_source(src)

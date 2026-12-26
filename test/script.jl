@@ -206,3 +206,37 @@ KwParametric{T}(x, y; kw=1) where {T} = KwParametric{T}(x - y - kw)
 abstract type KwAbstract end
 struct KwConcrete <: KwAbstract end
 (::Type{T})(x; kw=1) where {T<:KwAbstract} = T()
+
+# Closures written inside a function that has arguments of its own (issue #162)
+closure_arrow(x) = identity(y -> y + x)
+closure_do(x) = map([1]) do y
+    y + x
+    y -> y - x
+end
+function closure_long_arrow(x)
+    return identity(y -> y + x)
+end
+function closure_long_do(x)
+    f = identity
+    return ntuple(1) do i
+        (y, z) -> y + z + x + i
+    end
+end
+closure_noargs(x) = identity(() -> x)
+closure_destructure(x) = identity(((a, b),) -> a + b + x)
+closure_varargs(x) = identity((y...) -> y .+ x)
+closure_where(x) = identity(((y::S) where {S}) -> y + x)
+closure_function(x) = identity(function (y) y + x end)
+closure_kw(x) = identity((y; k=1) -> y + x + k)
+closure_outer_kw(x; k=1) = identity(y -> y + x + k)
+closure_nested(x) = begin
+    inner(z) = identity(y -> y + z + x)
+    inner(1)
+end
+closure_neighbor(x) = identity(y -> y + x)
+const closure_toplevel = identity(y -> y + 1)
+begin
+    closure_neighbor_indented(x) = identity(y -> y + x)
+    const closure_toplevel_indented = identity(y -> y + 1)
+end
+closure_generator(x) = (y + x for y in 1:3)
