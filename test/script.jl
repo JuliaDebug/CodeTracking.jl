@@ -184,3 +184,25 @@ make_anon_function_kw(a) = identity(
 make_arrow_kw(a) = identity(
     (x::Vector{Float32}, i; k = a) -> x[i] + k
 )
+
+# Anonymous functions
+const anon_function = function (x; kw=1)
+    return x + kw
+end
+const anon_arrow = (x; kw=1) -> x - kw
+
+# Methods with keyword arguments, for which the called object is not a plain name
+module KwInner
+function kwqualified end
+end
+KwInner.kwqualified(x; kw=1) = x + kw
+struct KwCallable end
+(obj::KwCallable)(x; kw=1) = x - kw
+struct KwParametric{T}
+    val::T
+end
+KwParametric(x, y; kw=1) = KwParametric{Int}(x + y + kw)
+KwParametric{T}(x, y; kw=1) where {T} = KwParametric{T}(x - y - kw)
+abstract type KwAbstract end
+struct KwConcrete <: KwAbstract end
+(::Type{T})(x; kw=1) where {T<:KwAbstract} = T()
