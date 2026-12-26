@@ -588,3 +588,62 @@ end
         end
     end
 end
+
+@testset "closures inside other definitions" begin   # issue #162
+    scriptlines = readlines(joinpath(@__DIR__, "script.jl"))
+    # The definition of `name` starts with `firstline` and has `nlines` lines
+    function check_definition(m, firstline, nlines)
+        def = definition(String, m)
+        @test def !== nothing
+        def === nothing && return
+        src, line = def
+        @test startswith(lstrip(src), firstline)
+        @test count(==('\n'), rstrip(src)) + 1 == nlines
+        @test startswith(lstrip(scriptlines[line]), firstline)
+    end
+    for (f, firstline, nlines) in (
+            (closure_arrow(1), "closure_arrow(x)", 1),
+            (only(closure_do(1)), "y -> y - x", 1),
+            (closure_long_arrow(1), "function closure_long_arrow(x)", 3),
+            (only(closure_long_do(1)), "(y, z) -> y + z + x + i", 1),
+            (closure_noargs(1), "closure_noargs(x)", 1),
+            (closure_destructure(1), "closure_destructure(x)", 1),
+            (closure_varargs(1), "closure_varargs(x)", 1),
+            (closure_where(1), "closure_where(x)", 1),
+            (closure_function(1), "closure_function(x)", 1),
+            (closure_kw(1), "closure_kw(x)", 1),
+            (closure_outer_kw(1), "closure_outer_kw(x; k=1)", 1),
+            (closure_nested(1), "inner(z)", 1),
+            (closure_neighbor(1), "closure_neighbor(x)", 1),
+        )
+        check_definition(only(methods(f)), firstline, nlines)
+    end
+
+    # the methods that implement keyword arguments
+    f = closure_kw(1)
+    check_definition(which(Core.kwcall, Tuple{@NamedTuple{k::Int}, typeof(f), Int}), "closure_kw(x)", 1)
+    kwbody = only(v for v in (getfield(f, i) for i in 1:nfields(f)) if v isa Function)
+    check_definition(only(methods(kwbody)), "closure_kw(x)", 1)
+
+    # Not inside a function; the preceding line has a function that contains a similar closure
+    @test definition(String, only(methods(closure_toplevel))) === nothing
+    @test definition(String, only(methods(closure_toplevel_indented))) === nothing
+
+    # Closures for generators have line number 0 before Julia 1.14
+    m = only(methods(closure_generator(1).f))
+    if iszero(m.line)
+        @test definition(String, m) === nothing
+    else
+        check_definition(m, "closure_generator(x)", 1)
+    end
+
+    # The enclosing definition starts on the first line of the file
+    mktempdir() do dir
+        file = joinpath(dir, "firstline.jl")
+        src = "function closure_firstline(x)\n    return identity() do y\n        y + x\n    end\nend"
+        write(file, src * "\n")
+        mod = Module()
+        f = Base.invokelatest(Base.include(mod, file), 1)
+        @test definition(String, only(methods(f))) == (src, 1)
+    end
+end

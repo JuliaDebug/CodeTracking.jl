@@ -72,11 +72,14 @@ function is_func_expr(@nospecialize(ex), meth::Method)
         exargs = copy(sigex.args)
     elseif ex.head == :(->)
         exargs = ex.args[1]
+        while isexpr(exargs, :where)
+            exargs = exargs.args[1]
+        end
         if isexpr(exargs, :tuple)
             exargs = copy(exargs.args)
         elseif isexpr(exargs, :block)   # `(x; kw=1) -> body`
             exargs = [exargs.args[findfirst(!Base.Fix2(isa, LineNumberNode), exargs.args)]]
-        elseif (isa(exargs, Expr) && exargs.head ∈ (:(::), :.)) || isa(exargs, Symbol)
+        elseif (isa(exargs, Expr) && exargs.head ∈ (:(::), :., :...)) || isa(exargs, Symbol)
             exargs = [exargs]
         elseif isa(exargs, Expr)
             return false
@@ -163,6 +166,22 @@ function is_func_expr(@nospecialize(ex), meth::Method)
         aname === marg || (aname === Symbol("#unused#") && marg === Symbol("")) || return false
     end
     return true  # this will match any fcn `() -> ...`, but file/line is the only thing we have
+end
+
+# Return `true` if `ex` contains an anonymous function (`->`, `do`, or `function (args...)`) or
+# a generator whose arguments match those of `meth`.
+function contains_closure(@nospecialize(ex), meth::Method)
+    isa(ex, Expr) || return false
+    if ex.head === :(->) || (ex.head === :function && get_call_expr(ex.args[1]) === nothing)
+        is_func_expr(ex, meth) && return true
+    elseif ex.head === :generator
+        # The iteration specifications are `x = itr`, optionally wrapped in a `:filter`
+        specs = isexpr(ex.args[2], :filter) ? ex.args[2].args[2:end] : ex.args[2:end]
+        # Multiple iteration variables are passed as a tuple, which is an unnamed argument
+        argname = length(specs) == 1 ? get_argname(specs[1].args[1]) : Symbol("")
+        Base.method_argnames(meth)[2:end] == [argname] && return true
+    end
+    return any(arg -> contains_closure(arg, meth), ex.args)
 end
 
 function get_argname(@nospecialize(ex))
